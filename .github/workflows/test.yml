@@ -16,11 +16,11 @@ jobs:
         with:
           path: salkit
 
-      - name: Checkout Sal v0.5.0
+      - name: Checkout Sal v0.9.1
         uses: actions/checkout@v4
         with:
           repository: demonodojo/sal
-          ref: v0.5.0
+          ref: v0.9.1
           path: sal
 
       - name: Checkout soso
@@ -32,12 +32,27 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install Clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+
       - name: Build Sal
         working-directory: sal
         run: cargo build --release --locked --bin sal
 
+      - name: Test release policy
+        working-directory: salkit
+        run: python3 -m unittest discover -s tests/release -p 'test_*.py'
+
       - name: Run Salkit tests
         working-directory: salkit
         run: |
+          ../sal/target/release/sal --version | grep -Fx 'sal 0.9.1'
           ../sal/target/release/sal install
           ../sal/target/release/sal test
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

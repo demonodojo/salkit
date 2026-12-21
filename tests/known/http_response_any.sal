@@ -1,0 +1,13 @@
+# SAL v0.9.1 reproducer: cross-module any[HttpResponse] coercion emits an undefined
+# @sal_vtable_HttpResult_HttpResponse. Kept outside tests/sal until SAL fixes it.
+# From Salkit root after sal install: sal run tests/known/http_response_any.sal
+import "../../http.sal"
+
+fn response_status(r: &any[HttpResponse]) -> Int
+    r.status_code()
+
+fn main() -> Int ! alloc
+    r = HttpResult(200, d"", d"", d"")
+    if response_status(&r) == 200
+        return 0
+    1

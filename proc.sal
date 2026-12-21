@@ -5,6 +5,7 @@
 # Con timeout vence -> se envía SIGKILL al proceso hijo.
 
 import "io/io.sal"
+import "io_buffer.sal"
 import "io/abi.sal"
 import "io/process.sal"
 import "io/pipe.sal"
@@ -18,19 +19,35 @@ struct ProcResult
     output: String
     truncated: Int
 
+method ProcResult.exit_status(&self) -> Int
+    self.exit_code
+
 fn proc_exit(r: &ProcResult) -> Int
-    r.exit_code
+    r.exit_status()
+
+
+method ProcResult.did_time_out(&self) -> Int
+    self.timed_out
 
 fn proc_timed_out(r: &ProcResult) -> Int
-    r.timed_out
+    r.did_time_out()
+
 
 # Préstamo de la salida capturada: el struct sigue siendo su dueño.
+method ProcResult.output_text(&self) -> &String
+    &self.output
+
 fn proc_output(r: &ProcResult) -> &String
-    &r.output
+    r.output_text()
+
 
 # 1 si la salida superó `max_bytes` y se recortó.
+method ProcResult.was_truncated(&self) -> Int
+    self.truncated
+
 fn proc_truncated(r: &ProcResult) -> Int
-    r.truncated
+    r.was_truncated()
+
 
 fn proc_result(exit_code: Int, timed_out: Int, output: String, truncated: Int) -> ProcResult
     ProcResult(exit_code, timed_out, output, truncated)
@@ -41,7 +58,7 @@ struct ProcArgv
     tab: Bytes
     bufs: List[Bytes]
 
-fn proc_argv_tab(argv: &List[String]) -> ProcArgv ! alloc
+static ProcArgv.new(argv: &List[String]) -> ProcArgv ! alloc
     n = argv.len()
     tab = Bytes.new(n * 16 + 16)
     bufs = List.new[Bytes]()
@@ -53,6 +70,24 @@ fn proc_argv_tab(argv: &List[String]) -> ProcArgv ! alloc
         bufs.push(buf)
         i = i + 1
     ProcArgv(tab, bufs)
+
+fn proc_argv_tab(argv: &List[String]) -> ProcArgv ! alloc
+    ProcArgv.new(argv)
+
+method ProcArgv.spawn(&self, path: &String, cwd: &String, stdout: &Fd) -> ProcPid ! io, alloc
+    ProcPid(spawn_io_argv(path, self.bufs.len(), &self.tab, SPAWN_FD_CLOSED, stdout.v, stdout.v, cwd, 0 - 1))
+
+struct ProcPid
+    value: Int
+
+method ProcPid.valid(&self) -> Int
+    self.value >= 0
+
+method ProcPid.kill(&self, signal: Int) -> Int ! io
+    kill_pid(self.value, signal)
+
+method ProcPid.wait(&self) -> Wait ! io
+    Wait.from_raw(wait_pid(self.value))
 
 # Ejecuta `path` con la lista de argumentos `argv` (incluye argv[0]).
 # `cwd` vacío = directorio actual. La salida se recorta a `max_bytes` (cabeza + cola).
@@ -79,13 +114,13 @@ fn proc_run_marker(path: &String, argv: &List[String], cwd: &String, timeout_ms:
     pp = Pipe.from_packed(packed)
     rd = Fd.new(pp.read_fd())
     wr = Fd.new(pp.write_fd())
-    av = proc_argv_tab(argv)
-    pid = spawn_io_argv(path, argv.len(), &av.tab, SPAWN_FD_CLOSED, wr.v, wr.v, cwd, 0 - 1)
+    av = ProcArgv.new(argv)
+    pid = av.spawn(path, cwd, &wr)
     x = wr.close()
-    if pid < 0
+    if pid.valid() == 0
         rd.close()
         return proc_result(127, 0, "failed to start " + path, 0)
-    chunk = Bytes.new(65536)
+    chunk = IoBuffer.new(65536)
     deadline = uptime_ms() + timeout_ms
     hard_cap = max_bytes * 4
     if hard_cap < 1048576
@@ -103,11 +138,11 @@ fn proc_run_marker(path: &String, argv: &List[String], cwd: &String, timeout_ms:
             slice = left
             if slice > 100
                 slice = 100
-            k = rd.read_timeout(chunk.ptr(), 65536, slice)
+            k = chunk.read_timeout(&rd, slice)
             if k > 0
                 before = acc.len()
                 if total < hard_cap
-                    acc = acc + bytes_view(chunk, 0, k).to_str()
+                    acc = acc + chunk.text(0, k)
                 total = total + k
                 if marker.len() > 0
                     from = before - marker.len()
@@ -120,10 +155,10 @@ fn proc_run_marker(path: &String, argv: &List[String], cwd: &String, timeout_ms:
             elsif k != 0 - 11
                 go = 0
     if timed_out != 0
-        x = kill_pid(pid, 9)
-    status = wait_pid(pid)
+        x = pid.kill(9)
+    status = pid.wait()
     x = rd.close()
-    code = Wait.from_raw(status).exit_code()
+    code = status.exit_code()
     if marker.len() > 0
         mp = proc_marker_pos(&acc, marker, 0)
         if mp >= 0
@@ -159,3 +194,14 @@ fn proc_sh(shell: &String, cmd: &String, cwd: &String, timeout_ms: Int, max_byte
         script = "trap 'printf " + String.from_char(34) + bs + "n%s%s" + bs + "n" + String.from_char(34) + " " + marker + " " + String.from_char(34) + "$?" + String.from_char(34) + "' EXIT" + String.from_char(10) + cmd
     argv.push(script)
     proc_run_marker(shell, &argv, cwd, timeout_ms, max_bytes, &marker)
+
+struct ProcCommand
+    path: String
+    argv: List[String]
+    cwd: String
+
+static ProcCommand.new(path: String, argv: List[String], cwd: String) -> ProcCommand
+    ProcCommand(path, argv, cwd)
+
+method ProcCommand.run(&self, timeout_ms: Int, max_bytes: Int) -> ProcResult ! io, alloc
+    proc_run(&self.path, &self.argv, &self.cwd, timeout_ms, max_bytes)

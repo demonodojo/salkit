@@ -104,4 +104,15 @@ fn main() -> Int ! io, alloc
     f = f + ck_str(&escaped, &"a\\.b\\*\\(c\\)", 82)
     f = f + ck_test(&escaped, &"xa.b*(c)y", 1, 83)
     f = f + ck_test(&escaped, &"xaXb*(c)y", 0, 84)
+    typed = Regex.compile(&"b+", 0)
+    f = f + ck_int(typed.find(&"abbc", 0), 1, 90)
+    f = f + ck_int(typed.match_end(), 3, 91)
+    found = match typed.find_span(&"abbc", 0)
+        Some(span) => span.start + span.end
+        None => 0 - 1
+    f = f + ck_int(found, 4, 92)
+    absent = match typed.find_span(&"ac", 0)
+        Some(span) => 0
+        None => 1
+    f = f + ck_int(absent, 1, 93)
     f

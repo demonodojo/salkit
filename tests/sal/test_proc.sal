@@ -45,4 +45,9 @@ fn main() -> Int ! io, alloc
     f = f + ck_int(proc_exit(&r9), 7, 18)
     r10 = proc_sh(&sh, &"false", &empty, 5000, 1000)
     f = f + ck_int(proc_exit(&r10), 1, 19)
+    f = f + ck_int(r.exit_status(), 3, 20)
+    f = f + ck_str(r.output_text(), &"out\nerr\n", 21)
+    command = ProcCommand.new("printf".clone(), argv.clone(), "".clone())
+    typed = command.run(5000, 1000)
+    f = f + ck_str(typed.output_text(), &"a-b", 22)
     f

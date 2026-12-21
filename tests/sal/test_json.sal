@@ -77,4 +77,18 @@ fn main() -> Int ! io, alloc
         i = i + 1
     d4 = json_parse(&deep)
     f = f + ck_int(json_ok(&d4), 1, 38)
+    typed = JsonDoc.parse(&"{\"x\":7}")
+    f = f + ck_int(typed.is_ok(), 1, 39)
+    f = f + ck_int(typed.get_int(typed.root_index(), &"x"), 7, 40)
+    root_node = match typed.root_node()
+        Some(node) => node
+        None => JsonNodeId(0 - 1)
+    member = match typed.member(root_node, &"x")
+        Some(node) => node
+        None => JsonNodeId(0 - 1)
+    f = f + ck_int(typed.node_int(member), 7, 41)
+    missing = match typed.member(root_node, &"missing")
+        Some(node) => 0
+        None => 1
+    f = f + ck_int(missing, 1, 42)
     f

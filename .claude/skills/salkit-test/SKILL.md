@@ -9,13 +9,13 @@ Cada módulo `X.sal` tiene `tests/sal/test_X.sal`. Un test es un programa Sal cu
 
 ## Ejecutar
 
-Desde la raíz del repo, con el compilador del repo hermano `../sal` (no el de `~/.cargo/bin`, que no tiene `test` y es anterior):
+Desde la raíz del repo, con SAL v0.9.1 del repo hermano `../sal` (no el de `~/.cargo/bin`, que no tiene `test` y es anterior):
 
 ```bash
 ../sal/target/release/sal test
 ```
 
-Si falta el binario: `cargo build --release` en `../sal`. Por defecto recorre `tests/sal`. Una sola suite: `../sal/target/release/sal run tests/sal/test_json.sal`.
+Si falta el binario: usa un checkout de SAL v0.9.1 y ejecuta `cargo build --release --locked --bin sal` en `../sal`. Comprueba `../sal/target/release/sal --version` (debe mostrar `sal 0.9.1`) y ejecuta `../sal/target/release/sal install` antes de los tests. Por defecto recorre `tests/sal`. Una sola suite: `../sal/target/release/sal run tests/sal/test_json.sal`.
 
 - Cada línea es `sal test: ok <ruta>`, `sal test: FAIL <ruta> (exit Some(N))` o `sal test: compile FAIL`. El comando sale distinto de 0 si alguna suite falla. `N` es el número de comprobaciones fallidas de ese programa.
 - Los tests de `fsx`/`proc` escriben bajo `target/` (ignorado por git). `test_http.sal` usa `tests/sal/support/mock_server.py` (necesita `python3`).

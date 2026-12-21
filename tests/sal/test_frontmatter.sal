@@ -46,4 +46,7 @@ fn main() -> Int ! io, alloc
     f = f + ck_str(fm_body(&blk), &"body", 28)
     last = fm_parse(&"---\nd: |\n  only\n\n---\nz")
     f = f + ck_str(&fm_get(&last, &"d"), &"only", 29)
+    typed = Frontmatter.parse(&"---\nname: test\n---\nbody")
+    f = f + ck_str(&typed.get(&"name"), &"test", 100)
+    f = f + ck_int(typed.has_metadata(), 1, 101)
     f

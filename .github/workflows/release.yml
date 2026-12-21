@@ -1,31 +1,59 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*.*.*"]
+  workflow_call:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: salkit-release-main
+  cancel-in-progress: false
 
 jobs:
-  release:
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
 
-      - name: Comprobar que el tag coincide con Sal.toml
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          ver="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Sal.toml | head -n1)"
-          if [ "$tag" != "$ver" ]; then
-            echo "El tag $GITHUB_REF_NAME no coincide con version=$ver en Sal.toml" >&2
-            exit 1
-          fi
-
-      - name: Crear release
+      - name: Determine unpublished package version
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=""
-          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag --title "$GITHUB_REF_NAME" $flags
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .tag_name' > "$RUNNER_TEMP/published-tags"
+          python3 scripts/release_plan.py Sal.toml "$RUNNER_TEMP/published-tags" >> "$GITHUB_OUTPUT"
+
+      - name: Create lightweight tag and GitHub release
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+          PRERELEASE: ${{ steps.plan.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          # Never move an existing tag. Recover from a previous failed publish
+          # only when the tag identifies the exact commit that passed the tests.
+          git fetch origin --tags
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            if [ "$(git rev-parse "refs/tags/$RELEASE_TAG")" != "$GITHUB_SHA" ]; then
+              echo "Existing tag $RELEASE_TAG does not identify tested commit $GITHUB_SHA" >&2
+              exit 1
+            fi
+          else
+            git tag "$RELEASE_TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$RELEASE_TAG"
+          fi
+          flags=()
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag --generate-notes --title "$RELEASE_TAG" "${flags[@]}"
