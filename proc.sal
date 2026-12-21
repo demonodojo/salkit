@@ -79,11 +79,8 @@ method ProcArgv.spawn(&self, path: &String, cwd: &String, stdout: &Fd) -> ProcPi
 struct ProcPid
     value: Int
 
-method ProcPid.valid(&self) -> Bool
-    if self.value >= 0
-        true
-    else
-        false
+method ProcPid.valid(&self) -> Int
+    self.value >= 0
 
 method ProcPid.kill(&self, signal: Int) -> Int ! io
     kill_pid(self.value, signal)
@@ -119,7 +116,7 @@ fn proc_run_marker(path: &String, argv: &List[String], cwd: &String, timeout_ms:
     av = ProcArgv.new(argv)
     pid = av.spawn(path, cwd, &wr)
     x = wr.close()
-    if pid.valid() == false
+    if pid.valid() == 0
         rd.close()
         return proc_result(127, 0, "failed to start " + path, 0)
     chunk = Bytes.new(65536)

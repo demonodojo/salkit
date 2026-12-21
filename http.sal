@@ -18,7 +18,7 @@ protocol HttpResponse
     method status_code(&self) -> Int
     method error_message(&self) -> &String
 
-struct HttpResult
+struct HttpResult impl HttpResponse
     status: Int
     body: String
     err: String
@@ -246,9 +246,7 @@ fn http_post_json(host: &String, port: Int, path: &String, token: &String, body:
 # `timeout_ms` es de inactividad: se renueva con cada dato recibido.
 # El struct posee sus búferes: al salir de ámbito se liberan cuerpo, crudo y cabeceras.
 
-impl HttpResult HttpResponse
-
-struct HttpStream impl Drop
+struct HttpStream impl Drop, HttpResponse
     fd: Fd
     status: Int
     err: String
@@ -260,8 +258,6 @@ struct HttpStream impl Drop
     done: Int
     idle: Int
     headers: String
-
-impl HttpStream HttpResponse
 
 method HttpStream.status_code(&self) -> Int
     self.status
