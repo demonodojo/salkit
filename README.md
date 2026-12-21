@@ -70,7 +70,9 @@ fn main() -> Int ! alloc
     doc.get_int(root, &"a") + regex.test(&"aaa")
 ```
 
-Para distinguir una ausencia de un índice válido, usa `doc.root_node()`, `doc.member(id, &key)` y `doc.element(id, index)`. `Regex.find_span` devuelve `Option[RegexSpan]`. `HttpResult` y `HttpStream` implementan el protocolo `HttpResponse`; `HttpStream.close()` es idempotente y su `Drop` cierra automáticamente el descriptor. Usa `HttpStream.read_line()` para obtener `Option[String]` sin un centinela de fin de flujo. Los accesores anteriores se conservan como adaptadores para consumidores existentes.
+Para distinguir una ausencia de un índice válido, usa `doc.root_node()`, `doc.member(id, &key)` y `doc.element(id, index)`. `Regex.find_span` devuelve `Option[RegexSpan]`. `HttpResult` y `HttpStream` implementan el protocolo `HttpResponse` y comparten su método provisto `is_success()`; `HttpStream.close()` es idempotente y su `Drop` cierra automáticamente el descriptor. Usa `HttpStream.read_line()` para obtener `Option[String]` sin un centinela de fin de flujo. Los accesores anteriores se conservan como adaptadores para consumidores existentes.
+
+**Limitación de SAL 0.9.1:** el despacho estático de `HttpResponse` se prueba para ambos structs. La coerción a `&any[HttpResponse]` desde otro módulo genera un símbolo vtable indefinido en LLVM (`sal_vtable_HttpResult_HttpResponse`); el reproductor independiente está en `tests/known/http_response_any.sal`. No se ofrece ese camino como compatible hasta corregir el compilador.
 
 ## Desarrollo
 

@@ -4,9 +4,6 @@ import "../../http.sal"
 import "../../json.sal"
 import "support/assert.sal"
 
-fn response_status(r: &any[HttpResponse]) -> Int
-    r.status_code()
-
 fn main() -> Int ! io, alloc
     f = 0
     port = 18931
@@ -78,9 +75,12 @@ fn main() -> Int ! io, alloc
     f = f + ck_int(typed_eof, 1, 46)
     x = h.close()
     f = f + ck_int(h.close(), 0, 42)
-    f = f + ck_int(response_status(&r), 200, 43)
-    f = f + ck_int(response_status(&h), 200, 45)
+    f = f + ck_int(r.status_code(), 200, 43)
+    f = f + ck_int(h.status_code(), 200, 45)
     f = f + ck_int(r.is_ok(), 1, 44)
+    f = f + ck_int(r.is_success(), 1, 47)
+    f = f + ck_int(h.is_success(), 1, 48)
+    f = f + ck_int(r3.is_success(), 0, 49)
     h2 = hs_open(&local, port, &"/busy", &none, &"{}", 5000)
     f = f + ck_int(hs_status(&h2), 429, 38)
     rest = hs_read_rest(&mut h2)

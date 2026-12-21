@@ -18,6 +18,11 @@ import "int.sal"
 protocol HttpResponse
     method status_code(&self) -> Int
     method error_message(&self) -> &String
+    method is_success(&self) -> Int
+        status = self.status_code()
+        if status >= 200 && status < 300
+            return 1
+        0
 
 struct HttpResult impl HttpResponse
     status: Int
@@ -58,11 +63,7 @@ fn http_headers_raw(r: &HttpResult) -> &String
 
 # 1 si la respuesta es 2xx.
 method HttpResult.is_ok(&self) -> Int
-    s = self.status
-    if s >= 200
-        if s < 300
-            return 1
-    0
+    self.is_success()
 
 fn http_is_ok(r: &HttpResult) -> Int
     r.is_ok()
