@@ -39,9 +39,20 @@ jobs:
         working-directory: sal
         run: cargo build --release --locked --bin sal
 
+      - name: Test release policy
+        working-directory: salkit
+        run: python3 -m unittest discover -s tests/release -p 'test_*.py'
+
       - name: Run Salkit tests
         working-directory: salkit
         run: |
           ../sal/target/release/sal --version | grep -Fx 'sal 0.9.1'
           ../sal/target/release/sal install
           ../sal/target/release/sal test
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

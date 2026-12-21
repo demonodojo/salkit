@@ -15,13 +15,9 @@ salkit = { git = "https://github.com/demonodojo/salkit", version = "0.2" }   # o
 
 ## Versiones
 
-Cada versión es un tag ligero `vX.Y.Z` cuyo número coincide con `version` de `Sal.toml`:
+Cada versión es un tag ligero `vX.Y.Z` cuyo número coincide con `version` de `Sal.toml`. Para publicar, sube la versión en un PR y fusiónalo en `main` cuando las pruebas pasen. El CI de `main` vuelve a ejecutar las pruebas y publica automáticamente el tag ligero y la release de GitHub para el SHA probado, con notas generadas. No hay que crear ni empujar el tag a mano.
 
-```bash
-# subir version en Sal.toml, commit, y:
-git tag v0.2.1
-git push origin main v0.2.1
-```
+Si la versión ya está publicada o es anterior a una publicada, no se crea otra release. Si el CI falla, no publica; un push posterior que pase las pruebas puede publicar la versión pendiente. Las versiones con sufijo SemVer se publican como prereleases.
 
 Mientras sea `0.x`, un cambio de minor (`0.2` → `0.3`) puede romper la API; los parches (`0.2.x`) solo corrigen.
 
