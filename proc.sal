@@ -196,3 +196,14 @@ fn proc_sh(shell: &String, cmd: &String, cwd: &String, timeout_ms: Int, max_byte
         script = "trap 'printf " + String.from_char(34) + bs + "n%s%s" + bs + "n" + String.from_char(34) + " " + marker + " " + String.from_char(34) + "$?" + String.from_char(34) + "' EXIT" + String.from_char(10) + cmd
     argv.push(script)
     proc_run_marker(shell, &argv, cwd, timeout_ms, max_bytes, &marker)
+
+struct ProcCommand
+    path: String
+    argv: List[String]
+    cwd: String
+
+static ProcCommand.new(path: String, argv: List[String], cwd: String) -> ProcCommand
+    ProcCommand(path, argv, cwd)
+
+method ProcCommand.run(&self, timeout_ms: Int, max_bytes: Int) -> ProcResult ! io, alloc
+    proc_run(&self.path, &self.argv, &self.cwd, timeout_ms, max_bytes)

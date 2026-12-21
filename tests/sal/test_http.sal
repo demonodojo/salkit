@@ -61,7 +61,10 @@ fn main() -> Int ! io, alloc
     # streaming: líneas repartidas entre chunks
     h = hs_open(&local, port, &"/sse", &"tk", &"{}", 5000)
     f = f + ck_int(hs_status(&h), 200, 30)
-    f = f + ck_str(&hs_next_line(&mut h), &"data: one", 31)
+    first_line = match h.read_line()
+        Some(line) => line
+        None => "missing"
+    f = f + ck_str(&first_line, &"data: one", 31)
     f = f + ck_str(&hs_next_line(&mut h), &"", 32)
     f = f + ck_str(&hs_next_line(&mut h), &"data: two", 33)
     f = f + ck_str(&hs_next_line(&mut h), &"", 34)
@@ -69,6 +72,10 @@ fn main() -> Int ! io, alloc
     f = f + ck_str(&hs_next_line(&mut h), &"", 36)
     eof = String.from_char(4)
     f = f + ck_str(&hs_next_line(&mut h), &eof, 37)
+    typed_eof = match h.read_line()
+        Some(line) => 0
+        None => 1
+    f = f + ck_int(typed_eof, 1, 46)
     x = h.close()
     f = f + ck_int(h.close(), 0, 42)
     f = f + ck_int(response_status(&r), 200, 43)

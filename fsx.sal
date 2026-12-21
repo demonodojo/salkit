@@ -6,7 +6,42 @@
 import "io/io.sal"
 import "io/abi.sal"
 import "io/fs.sal"
+import "io/owned_fd.sal"
 import "strbuf.sal"
+
+# Nominal path and directory-entry types; the ABI stays behind these methods.
+struct FsPath
+    path: String
+
+struct FsInode
+    value: Int
+
+struct FsEntry
+    name: String
+    directory: Int
+
+static FsPath.new(path: String) -> FsPath
+    FsPath(path)
+
+method FsPath.inode(&self) -> FsInode ! io, alloc
+    st = Bytes.new(STAT_SIZE)
+    b = path_to_buf(&self.path)
+    rc = stat_path_ptr(b.ptr(), self.path.len(), st.ptr(), STAT_SIZE)
+    if rc < 0
+        return FsInode(0 - 1)
+    FsInode(st.get_i64(STAT_OFF_INO))
+
+method FsInode.valid(&self) -> Int
+    self.value >= 0
+
+method FsEntry.display_name(&self) -> String ! alloc
+    if self.directory != 0
+        self.name + "/"
+    else
+        self.name.clone()
+
+method FsPath.open_read(&self) -> OwnedFd ! io, alloc
+    OwnedFd.new(Path.new(self.path.clone()).open_read())
 
 fn fsx_exists(path: &String) -> Int ! io, alloc
     if Path.new(path.clone()).size() >= 0
@@ -31,20 +66,15 @@ fn fsx_mtime(path: &String) -> Int ! io, alloc
 
 # Número de inodo de la ruta (siguiendo enlaces) o -1.
 fn fsx_ino(path: &String) -> Int ! io, alloc
-    st = Bytes.new(STAT_SIZE)
-    b = path_to_buf(path)
-    rc = stat_path_ptr(b.ptr(), path.len(), st.ptr(), STAT_SIZE)
-    if rc < 0
-        return 0 - 1
-    st.get_i64(STAT_OFF_INO)
+    FsPath.new(path.clone()).inode().value
 
 # Tamaño en bytes o -1.
 fn fsx_size(path: &String) -> Int ! io, alloc
     Path.new(path.clone()).size()
 
 # Lee hasta `max` bytes. Fichero ausente, directorio o error -> Bytes vacío.
-fn fsx_read_bytes_max(path: &String, max: Int) -> Bytes ! io, alloc
-    p = Path.new(path.clone())
+method FsPath.read_bytes(&self, max: Int) -> Bytes ! io, alloc
+    p = Path.new(self.path.clone())
     if max <= 0
         return Bytes.new(0)
     if p.is_dir() != 0
@@ -54,7 +84,8 @@ fn fsx_read_bytes_max(path: &String, max: Int) -> Bytes ! io, alloc
         return Bytes.new(0)
     if size > max
         size = max
-    fd = Fd.new(p.open_read())
+    owner = self.open_read()
+    fd = owner.as_fd()
     if fd.v < 0
         return Bytes.new(0)
     buf = Bytes.new(size)
@@ -69,13 +100,15 @@ fn fsx_read_bytes_max(path: &String, max: Int) -> Bytes ! io, alloc
                 go = 0
             else
                 pos = pos + k
-    fd.close()
     if pos == size
         return buf
     # A view would outlive the local buffer and point to freed memory.
     result = Bytes.new(pos)
     result.copy(0, &buf, 0, pos)
     result
+
+fn fsx_read_bytes_max(path: &String, max: Int) -> Bytes ! io, alloc
+    FsPath.new(path.clone()).read_bytes(max)
 
 fn fsx_read_bytes(path: &String) -> Bytes ! io, alloc
     fsx_read_bytes_max(path, 268435456)
@@ -130,17 +163,22 @@ fn fsx_append(path: &String, data: &String) -> Int ! io, alloc
     fd.close()
     r
 
+method FsPath.remove(&self) -> Int ! io, alloc
+    b = path_to_buf(&self.path)
+    unlink_path_ptr(b.ptr(), self.path.len())
+
 fn fsx_remove(path: &String) -> Int ! io, alloc
-    b = path_to_buf(path)
-    unlink_path_ptr(b.ptr(), path.len())
+    FsPath.new(path.clone()).remove()
 
 # Entradas de un directorio ordenadas; los subdirectorios llevan "/" final (el shim de Linux
 # cuenta como directorio un enlace simbólico que apunta a uno).
-fn fsx_list_dir(dir: &String) -> List[String] ! io, alloc
-    sl = sk_sl_new()
-    fd = Fd.new(Path.new(dir.clone()).open_read())
+method FsPath.entries(&self) -> List[FsEntry] ! io, alloc
+    entries = List.new[FsEntry]()
+    keys = List.new[String]()
+    owner = self.open_read()
+    fd = owner.as_fd()
     if fd.v < 0
-        return sl
+        return entries
     buf = Bytes.new(DIRENT_SIZE)
     go = 1
     while go != 0
@@ -151,52 +189,69 @@ fn fsx_list_dir(dir: &String) -> List[String] ! io, alloc
             nl = buf.get_u8(DIRENT_OFF_NAME_LEN)
             if nl > 0
                 name = Bytes.view_mem(buf.ptr() + DIRENT_OFF_NAME, nl).to_str()
-                dot = 0
-                if name.eq(&".") != 0
-                    dot = 1
-                if name.eq(&"..") != 0
-                    dot = 1
-                if dot == 0
+                if name.eq(&".") == 0 && name.eq(&"..") == 0
+                    directory = 0
                     if buf.get_u8(DIRENT_OFF_FILE_TYPE) == FT_DIR
-                        name = name + "/"
-                    sk_sl_push(&mut sl, name)
-    x = fd.close()
-    sk_sl_sort(&mut sl)
-    sl
+                        directory = 1
+                    entry = FsEntry(name, directory)
+                    keys.push(entry.display_name())
+                    entries.push(entry)
+    idx = List.new[Int]()
+    i = 0
+    while i < entries.len()
+        idx.push(i)
+        i = i + 1
+    sk_idx_sort(&keys, &mut idx)
+    ordered = List.new[FsEntry]()
+    i = 0
+    while i < idx.len()
+        ordered.push(entries.get(idx.get(i)).clone())
+        i = i + 1
+    ordered
+
+fn fsx_list_dir(dir: &String) -> List[String] ! io, alloc
+    entries = FsPath.new(dir.clone()).entries()
+    result = List.new[String]()
+    i = 0
+    while i < entries.len()
+        result.push(entries.get(i).display_name())
+        i = i + 1
+    result
 
 # Rutas de fichero bajo `root`, relativas a él y ordenadas. `ignores` es una lista de
 # nombres base (ficheros o directorios) que se saltan. Para en `max` resultados.
 fn fsx_walk(root: &String, ignores: &List[String], max: Int) -> List[String] ! io, alloc
     out = sk_sl_new()
-    x = fsx_walk_into(&mut out, root, &"", ignores, max, 0, &"")
+    anc = List.new[FsInode]()
+    x = fsx_walk_into(&mut out, root, &"", ignores, max, 0, &anc)
     sk_sl_sort(&mut out)
     out
 
-# `anc` lleva los inodos de los directorios ascendientes (",12,40,"): un enlace que apunta a uno
-# de ellos se salta para no girar en bucle.
-fn fsx_walk_into(out: &mut List[String], root: &String, rel: &String, ignores: &List[String], max: Int, depth: Int, anc: &String) -> Int ! io, alloc
+# Los inodos de los directorios ascendientes son valores tipados, no texto delimitado.
+fn fsx_walk_into(out: &mut List[String], root: &String, rel: &String, ignores: &List[String], max: Int, depth: Int, anc: &List[FsInode]) -> Int ! io, alloc
     if depth > 40
         return 0
     dir = root.clone()
     if rel.len() > 0
         dir = root + "/" + rel
-    ino = fsx_ino(&dir)
-    if ino >= 0
-        needle = "," + ino.to_str() + ","
-        if sk_contains(anc, &needle) != 0
-            return 0
-    mine = anc + ino.to_str() + ","
-    names = fsx_list_dir(&dir)
-    n = sk_sl_len(&names)
+    ino = FsPath.new(dir.clone()).inode()
+    if ino.valid() != 0
+        j = 0
+        while j < anc.len()
+            if anc.get(j).value == ino.value
+                return 0
+            j = j + 1
+    mine = anc.clone()
+    mine.push(ino)
+    entries = FsPath.new(dir.clone()).entries()
+    n = entries.len()
     i = 0
     while i < n
         if out.len() >= max
             return 0
-        name = sk_sl_get(&names, i)
-        isdir = sk_ends_with(name, &"/")
-        base = name.slice(0, name.len())
-        if isdir != 0
-            base = name.slice(0, name.len() - 1)
+        entry = entries.get(i)
+        isdir = entry.directory
+        base = entry.name.clone()
         if sk_sl_contains(ignores, &base) == 0
             relp = base.clone()
             if rel.len() > 0

@@ -10,6 +10,7 @@
 import "io/io.sal"
 import "io/net.sal"
 import "io/time.sal"
+import "io/../prelude.sal"
 import "strbuf.sal"
 import "int.sal"
 
@@ -398,10 +399,9 @@ fn hs_open(host: &String, port: Int, path: &String, token: &String, body: &Strin
     h
 
 # Siguiente línea del cuerpo sin el salto; char 4 si se acabaron los datos.
-method HttpStream.next_line(&mut self) -> String ! io, alloc
-    result = ""
-    done = 0
-    while done == 0
+# Typed EOF: a line containing byte 4 is still a valid line.
+method HttpStream.read_line(&mut self) -> Option[String] ! io, alloc
+    while true
         e = sk_index_from(&self.body, &"\n", self.pos)
         if e >= 0
             ln = self.body.slice(self.pos, e)
@@ -409,18 +409,21 @@ method HttpStream.next_line(&mut self) -> String ! io, alloc
                 if ln.char(ln.len() - 1) == 13
                     ln = ln.slice(0, ln.len() - 1)
             self.pos = e + 1
-            result = ln
-            done = 1
-        else
-            more = hs_pump(self)
-            if more == 0
-                if self.pos < self.body.len()
-                    result = self.body.slice(self.pos, self.body.len())
-                    self.pos = self.body.len()
-                else
-                    result = String.from_char(4)
-                done = 1
-    result
+            return Some(ln)
+        more = hs_pump(self)
+        if more == 0
+            if self.pos < self.body.len()
+                tail = self.body.slice(self.pos, self.body.len())
+                self.pos = self.body.len()
+                return Some(tail)
+            return None
+    None
+
+# Compatibility adapter for callers that still expect the historical EOT sentinel.
+method HttpStream.next_line(&mut self) -> String ! io, alloc
+    match self.read_line()
+        Some(line) => line
+        None => String.from_char(4)
 
 fn hs_next_line(h: &mut HttpStream) -> String ! io, alloc
     h.next_line()
@@ -441,6 +444,7 @@ method HttpStream.close(&mut self) -> Int ! io
     if self.fd.v >= 0
         fd = self.fd
         self.fd = Fd.new(0 - 1)
+        self.done = 1
         return fd.close()
     0
 
@@ -451,3 +455,12 @@ method HttpStream.drop(&mut self) -> Unit ! io
 fn hs_close(h: &mut HttpStream) -> Int ! io
     h.close()
 
+
+static HttpStream.open(host: &String, port: Int, path: &String, token: &String, body: &String, timeout_ms: Int) -> HttpStream ! io, alloc
+    hs_open(host, port, path, token, body, timeout_ms)
+
+static HttpResult.get(host: &String, port: Int, path: &String, headers: &String, timeout_ms: Int) -> HttpResult ! io, alloc
+    http_get(host, port, path, headers, timeout_ms)
+
+static HttpResult.post_json(host: &String, port: Int, path: &String, token: &String, body: &String, timeout_ms: Int) -> HttpResult ! io, alloc
+    http_post_json(host, port, path, token, body, timeout_ms)

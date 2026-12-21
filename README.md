@@ -52,7 +52,7 @@ fn main() -> Int ! alloc
 | `base64.sal` | `b64_` | `b64_encode` |
 | `frontmatter.sal` | `fm_` | cabecera `---` YAML sencilla → documento JSON |
 
-Los resultados con dueño son structs (`ProcResult`, `HttpResult`, `Frontmatter`, `JsonDoc`, `HttpStream`, `Regex`): se mueven por valor y se liberan al salir de ámbito. Los lectores los reciben prestados (`&T` / `&mut T`). JSON almacena nodos `JsonNode` en `List[JsonNode]`; las API nuevas de navegación usan `JsonNodeId` y `Option[JsonNodeId]`. Regex usa `RxAstNode`, `RxInstruction`, `RxClass`, `RxRange` y `Option[RegexSpan]`. El parser de frontmatter usa `FmCursor` en vez de una lista de un elemento. Los índices de arena quedan internos o en los adaptadores históricos. Las listas de cadenas son `List[String]`, no asas `vec`. Los descriptores de fichero y socket son `Fd` de std/io (`fsx_open_write`, `fsx_write_fd`, `http_connect`, `http_send_all`, `HttpStream.fd`); un `Fd` con valor negativo indica error.
+Los resultados con dueño son structs (`ProcResult`, `HttpResult`, `Frontmatter`, `JsonDoc`, `HttpStream`, `Regex`): se mueven por valor y se liberan al salir de ámbito. Los lectores los reciben prestados (`&T` / `&mut T`). JSON almacena nodos `JsonNode` en `List[JsonNode]`; las API nuevas de navegación usan `JsonNodeId` y `Option[JsonNodeId]`. Regex usa `RxAstNode`, `RxInstruction`, `RxClass`, `RxRange` y `Option[RegexSpan]`. El parser de frontmatter usa `FmCursor` en vez de una lista de un elemento. Los índices de arena quedan internos o en los adaptadores históricos. Las listas de cadenas son `List[String]`, no asas `vec`. `FsPath` expone entradas `FsEntry`, inodos `FsInode` y lectura con `OwnedFd`. `ProcCommand` encapsula los argumentos y el directorio de trabajo. Los descriptores `Fd` sin dueño quedan en el límite ABI y los adaptadores históricos (`fsx_open_write`, `fsx_write_fd`, `http_connect`, `http_send_all`).
 
 ## API tipada (SAL 0.9.1)
 
@@ -69,7 +69,7 @@ fn main() -> Int ! alloc
     doc.get_int(root, &"a") + regex.test(&"aaa")
 ```
 
-Para distinguir una ausencia de un índice válido, usa `doc.root_node()`, `doc.member(id, &key)` y `doc.element(id, index)`. `Regex.find_span` devuelve `Option[RegexSpan]`. `HttpResult` y `HttpStream` implementan el protocolo `HttpResponse`; `HttpStream.close()` es idempotente y su `Drop` cierra automáticamente el descriptor. Los accesores anteriores se conservan como adaptadores para consumidores existentes.
+Para distinguir una ausencia de un índice válido, usa `doc.root_node()`, `doc.member(id, &key)` y `doc.element(id, index)`. `Regex.find_span` devuelve `Option[RegexSpan]`. `HttpResult` y `HttpStream` implementan el protocolo `HttpResponse`; `HttpStream.close()` es idempotente y su `Drop` cierra automáticamente el descriptor. Usa `HttpStream.read_line()` para obtener `Option[String]` sin un centinela de fin de flujo. Los accesores anteriores se conservan como adaptadores para consumidores existentes.
 
 ## Desarrollo
 
