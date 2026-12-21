@@ -1,6 +1,6 @@
 # salkit/json.sal — parser JSON a un documento tipado, constructor y volcado.
 #
-# Un documento es un `JsonDoc`: posee sus nodos (listas paralelas) y sus cadenas, y las
+# Un documento es un `JsonDoc`: posee una lista de nodos tipados y sus cadenas, y las
 # libera al salir de ámbito. Cada nodo es un índice Int (-1 = ausente).
 # Tipos de nodo: 0 null, 1 false, 2 true, 3 string, 4 número, 5 array, 6 objeto.
 # Los números conservan el texto original (json_str) y su parte entera (json_int).
@@ -13,42 +13,46 @@ import "strbuf.sal"
 
 # ---------------------------------------------------------------- documento
 
+struct JsonNode
+    kind: Int
+    text: String
+    number: Int
+    first: Int
+    next: Int
+    last: Int
+    key: String
+
+struct JsonNodeId
+    index: Int
+
 struct JsonDoc
-    kinds: List[Int]
-    strs: List[String]
-    nums: List[Int]
-    first: List[Int]
-    next: List[Int]
-    last: List[Int]
-    keys: List[String]
+    nodes: List[JsonNode]
     root: Int
     pos: Int
     err: String
     empty: String
 
 fn json_new_doc() -> JsonDoc ! alloc
-    JsonDoc(List.new[Int](), List.new[String](), List.new[Int](), List.new[Int](), List.new[Int](), List.new[Int](), List.new[String](), 0 - 1, 0, d"", d"")
+    JsonDoc(List.new[JsonNode](), 0 - 1, 0, d"", d"")
 
 fn jn_new(d: &mut JsonDoc, kind: Int) -> Int ! alloc
-    id = d.kinds.len()
-    d.kinds.push(kind)
-    d.strs.push(d"")
-    d.nums.push(0)
-    d.first.push(0 - 1)
-    d.next.push(0 - 1)
-    d.last.push(0 - 1)
-    d.keys.push(d"")
+    id = d.nodes.len()
+    d.nodes.push(JsonNode(kind, d"", 0, 0 - 1, 0 - 1, 0 - 1, d""))
     id
 
 fn jn_add(d: &mut JsonDoc, parent: Int, child: Int) -> Int ! alloc
-    last = d.last.get(parent)
+    last = d.nodes.get(parent).last
     if last < 0
-        d.first.set(parent, child)
+        node_first = d.nodes.get_mut(parent)
+        node_first.first = child
     else
-        d.next.set(last, child)
-    d.last.set(parent, child)
-    cnt = d.nums.get(parent) + 1
-    d.nums.set(parent, cnt)
+        node_next = d.nodes.get_mut(last)
+        node_next.next = child
+    node_last = d.nodes.get_mut(parent)
+    node_last.last = child
+    cnt = d.nodes.get(parent).number + 1
+    node_number = d.nodes.get_mut(parent)
+    node_number.number = cnt
     child
 
 # ---------------------------------------------------------------- acceso
@@ -79,10 +83,10 @@ fn json_error(d: &JsonDoc) -> &String
 
 
 method JsonDoc.kind(&self, n: Int) -> Int
-    if n < 0
+    if n < 0 || n >= self.nodes.len()
         0 - 1
     else
-        self.kinds.get(n)
+        self.nodes.get(n).kind
 
 fn json_kind(d: &JsonDoc, n: Int) -> Int
     d.kind(n)
@@ -122,9 +126,9 @@ fn json_is_object(d: &JsonDoc, n: Int) -> Int
 method JsonDoc.text(&self, n: Int) -> &String
     k = json_kind(self, n)
     if k == 3
-        return self.strs.get(n)
+        return &self.nodes.get(n).text
     if k == 4
-        return self.strs.get(n)
+        return &self.nodes.get(n).text
     return &self.empty
 
 fn json_str(d: &JsonDoc, n: Int) -> &String
@@ -135,7 +139,7 @@ fn json_str(d: &JsonDoc, n: Int) -> &String
 method JsonDoc.integer(&self, n: Int) -> Int
     k = json_kind(self, n)
     if k == 4
-        return self.nums.get(n)
+        return self.nodes.get(n).number
     if k == 2
         return 1
     0
@@ -149,7 +153,7 @@ method JsonDoc.boolean(&self, n: Int) -> Int
     if k == 2
         return 1
     if k == 4
-        if self.nums.get(n) != 0
+        if self.nodes.get(n).number != 0
             return 1
     0
 
@@ -161,9 +165,9 @@ fn json_bool(d: &JsonDoc, n: Int) -> Int
 method JsonDoc.length(&self, n: Int) -> Int
     k = json_kind(self, n)
     if k == 5
-        return self.nums.get(n)
+        return self.nodes.get(n).number
     if k == 6
-        return self.nums.get(n)
+        return self.nodes.get(n).number
     0
 
 fn json_len(d: &JsonDoc, n: Int) -> Int
@@ -171,20 +175,20 @@ fn json_len(d: &JsonDoc, n: Int) -> Int
 
 
 method JsonDoc.first_child(&self, n: Int) -> Int
-    if n < 0
+    if n < 0 || n >= self.nodes.len()
         0 - 1
     else
-        self.first.get(n)
+        self.nodes.get(n).first
 
 fn json_first(d: &JsonDoc, n: Int) -> Int
     d.first_child(n)
 
 
 method JsonDoc.next_sibling(&self, n: Int) -> Int
-    if n < 0
+    if n < 0 || n >= self.nodes.len()
         0 - 1
     else
-        self.next.get(n)
+        self.nodes.get(n).next
 
 fn json_next(d: &JsonDoc, n: Int) -> Int
     d.next_sibling(n)
@@ -192,10 +196,10 @@ fn json_next(d: &JsonDoc, n: Int) -> Int
 
 # Clave de un miembro de objeto ("" si el nodo no es miembro).
 method JsonDoc.key(&self, n: Int) -> &String
-    if n < 0
+    if n < 0 || n >= self.nodes.len()
         &self.empty
     else
-        self.keys.get(n)
+        &self.nodes.get(n).key
 
 fn json_key(d: &JsonDoc, n: Int) -> &String
     d.key(n)
@@ -224,7 +228,7 @@ method JsonDoc.get(&self, n: Int, key: &String) -> Int
         return 0 - 1
     c = json_first(self, n)
     while c >= 0
-        if self.keys.get(c).eq(key) != 0
+        if self.nodes.get(c).key.eq(key) != 0
             return c
         c = json_next(self, c)
     0 - 1
@@ -561,12 +565,14 @@ fn jp_exp(t: &String, p: Int) -> Int
 fn jp_number_node(d: &mut JsonDoc, t: &String, start: Int, ds: Int, intend: Int, endp: Int) -> Int ! alloc
     node = jn_new(d, 4)
     raw = t.slice(start, endp)
-    d.strs.set(node, raw)
+    node_text = d.nodes.get_mut(node)
+    node_text.text = raw
     frac = t.slice(ds, intend)
     v = sk_parse_int(&frac)
     if ds > start
         v = 0 - v
-    d.nums.set(node, v)
+    node_number = d.nodes.get_mut(node)
+    node_number.number = v
     d.pos = endp
     node
 
@@ -600,7 +606,8 @@ fn jp_value(d: &mut JsonDoc, t: &String, depth: Int) -> Int ! alloc
         if d.err.len() != 0
             return 0 - 1
         node = jn_new(d, 3)
-        d.strs.set(node, s)
+        node_text = d.nodes.get_mut(node)
+        node_text.text = s
         return node
     if c == 116
         return jp_literal(d, t, &"true", 2)
@@ -675,7 +682,8 @@ fn jp_object(d: &mut JsonDoc, t: &String, depth: Int) -> Int ! alloc
         child = jp_value(d, t, depth + 1)
         if child < 0
             return 0 - 1
-        d.keys.set(child, key)
+        node_key = d.nodes.get_mut(child)
+        node_key.key = key
         x = jn_add(d, node, child)
         i = jp_ws(t, d.pos)
         d.pos = i
@@ -703,3 +711,28 @@ fn json_parse(text: &String) -> JsonDoc ! alloc
 
 static JsonDoc.parse(text: &String) -> JsonDoc ! alloc
     json_parse(text)
+
+# Typed navigation: absence is explicit, never a negative integer handle.
+method JsonDoc.node(&self, index: Int) -> Option[JsonNodeId] ! alloc
+    if index < 0 || index >= self.nodes.len()
+        None
+    else
+        Some(JsonNodeId(index))
+
+method JsonDoc.root_node(&self) -> Option[JsonNodeId] ! alloc
+    self.node(self.root_index())
+
+method JsonDoc.member(&self, parent: JsonNodeId, key: &String) -> Option[JsonNodeId] ! alloc
+    self.node(self.get(parent.index, key))
+
+method JsonDoc.element(&self, parent: JsonNodeId, index: Int) -> Option[JsonNodeId] ! alloc
+    self.node(self.at(parent.index, index))
+
+method JsonDoc.node_text(&self, node: JsonNodeId) -> &String
+    self.text(node.index)
+
+method JsonDoc.node_int(&self, node: JsonNodeId) -> Int
+    self.integer(node.index)
+
+method JsonDoc.node_length(&self, node: JsonNodeId) -> Int
+    self.length(node.index)

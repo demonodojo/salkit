@@ -5,6 +5,8 @@ description: Convenciones para añadir o modificar un módulo de salkit (prefijo
 
 # Añadir un módulo a salkit
 
+Usa SAL v0.9.1: representa el estado con structs, listas tipadas y enums/Option/Result; ofrece constructores estáticos y métodos. Usa protocolos para contratos realmente compartidos. Encapsula los descriptores y punteros de ABI en tipos, sin propagar asas Int por la API nueva. Conserva los adaptadores existentes mientras se migren consumidores.
+
 1. **Fichero** `nombre.sal` en la raíz, con cabecera de una línea: `# salkit/nombre.sal — qué hace`.
 2. **Prefijo único** en todas las funciones públicas (`json_`, `fsx_`, `proc_`, `b64_`, `fm_`, `sk_`…). Comprueba que no choca: `grep -n "^fn prefijo_" *.sal`. Los ayudantes internos también llevan prefijo; Sal no tiene visibilidad privada.
 3. **Efectos explícitos** en la firma (`! io`, `! alloc`, `! io, alloc`); sin efectos si la función es pura.

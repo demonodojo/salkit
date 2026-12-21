@@ -52,7 +52,24 @@ fn main() -> Int ! alloc
 | `base64.sal` | `b64_` | `b64_encode` |
 | `frontmatter.sal` | `fm_` | cabecera `---` YAML sencilla → documento JSON |
 
-Los resultados con dueño son structs (`ProcResult`, `HttpResult`, `Frontmatter`, `JsonDoc`, `HttpStream`, `Regex`): se mueven por valor y se liberan al salir de ámbito. Los lectores los reciben prestados (`&T` / `&mut T`). Los índices de nodo JSON y las listas de cadenas son `Int` o `List[String]`, no asas `vec`. Los descriptores de fichero y socket son `Fd` de std/io (`fsx_open_write`, `fsx_write_fd`, `http_connect`, `http_send_all`, `HttpStream.fd`); un `Fd` con valor negativo indica error.
+Los resultados con dueño son structs (`ProcResult`, `HttpResult`, `Frontmatter`, `JsonDoc`, `HttpStream`, `Regex`): se mueven por valor y se liberan al salir de ámbito. Los lectores los reciben prestados (`&T` / `&mut T`). JSON almacena nodos `JsonNode` en `List[JsonNode]`; las API nuevas de navegación usan `JsonNodeId` y `Option[JsonNodeId]`. Regex usa `RxAstNode`, `RxInstruction` y `Option[RegexSpan]`. Los índices de arena quedan internos o en los adaptadores históricos. Las listas de cadenas son `List[String]`, no asas `vec`. Los descriptores de fichero y socket son `Fd` de std/io (`fsx_open_write`, `fsx_write_fd`, `http_connect`, `http_send_all`, `HttpStream.fd`); un `Fd` con valor negativo indica error.
+
+## API tipada (SAL 0.9.1)
+
+Usa constructores estáticos y métodos sobre valores con dueño:
+
+```sal
+import "salkit/json.sal"
+import "salkit/regex.sal"
+
+fn main() -> Int ! alloc
+    doc = JsonDoc.parse(&"{\"a\":2}")
+    root = doc.root_index()
+    regex = Regex.compile(&"a+", 0)
+    doc.get_int(root, &"a") + regex.test(&"aaa")
+```
+
+Para distinguir una ausencia de un índice válido, usa `doc.root_node()`, `doc.member(id, &key)` y `doc.element(id, index)`. `Regex.find_span` devuelve `Option[RegexSpan]`. `HttpResult` y `HttpStream` implementan el protocolo `HttpResponse`; `HttpStream.close()` es idempotente y su `Drop` cierra automáticamente el descriptor. Los accesores anteriores se conservan como adaptadores para consumidores existentes.
 
 ## Desarrollo
 

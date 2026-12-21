@@ -12,10 +12,13 @@
 import "strbuf.sal"
 import "int.sal"
 
+struct RxInstruction
+    op: Int
+    x: Int
+    y: Int
+
 struct Regex
-    ops: List[Int]
-    xs: List[Int]
-    ys: List[Int]
+    program: List[RxInstruction]
     icase: Int
     firstset: List[Int]
     nullable: Int
@@ -59,57 +62,57 @@ fn regex_end(re: &Regex) -> Int
 
 # Nodos: 1 CHAR(a), 2 ANY, 3 CLASS(a), 4 BOL, 5 EOL, 6 WB, 7 NWB, 8 GROUP(first),
 # 9 CAT(hijos), 10 ALT(a,b), 11 REPEAT(a,min=b,max=c), 12 EMPTY.
-# El AST es un `RxAst`: listas paralelas con nombre; cada nodo es un índice Int (-1 = ninguno).
+# El AST es un `RxAst` con nodos tipados; los índices internos enlazan nodos (-1 = ninguno).
+
+struct RxAstNode
+    kind: Int
+    a: Int
+    b: Int
+    c: Int
+    first: Int
+    last: Int
+    next: Int
 
 struct RxAst
-    kind: List[Int]
-    a: List[Int]
-    b: List[Int]
-    c: List[Int]
-    first: List[Int]
-    last: List[Int]
-    next: List[Int]
+    nodes: List[RxAstNode]
 
 fn rxa_empty() -> RxAst ! alloc
-    RxAst(List.new[Int](), List.new[Int](), List.new[Int](), List.new[Int](), List.new[Int](), List.new[Int](), List.new[Int]())
+    RxAst(List.new[RxAstNode]())
 
 fn rxa_new(re: &mut Regex, kind: Int, a: Int, b: Int, c: Int) -> Int ! alloc
-    id = re.ast.kind.len()
-    re.ast.kind.push(kind)
-    re.ast.a.push(a)
-    re.ast.b.push(b)
-    re.ast.c.push(c)
-    re.ast.first.push(0 - 1)
-    re.ast.last.push(0 - 1)
-    re.ast.next.push(0 - 1)
+    id = re.ast.nodes.len()
+    re.ast.nodes.push(RxAstNode(kind, a, b, c, 0 - 1, 0 - 1, 0 - 1))
     id
 
 fn rxa_add(re: &mut Regex, parent: Int, child: Int) -> Int ! alloc
-    last = re.ast.last.get(parent)
+    last = re.ast.nodes.get(parent).last
     if last < 0
-        re.ast.first.set(parent, child)
+        node_first = re.ast.nodes.get_mut(parent)
+        node_first.first = child
     else
-        re.ast.next.set(last, child)
-    re.ast.last.set(parent, child)
+        node_next = re.ast.nodes.get_mut(last)
+        node_next.next = child
+    node_last = re.ast.nodes.get_mut(parent)
+    node_last.last = child
     child
 
 fn rxa_kind(ast: &RxAst, n: Int) -> Int
-    ast.kind.get(n)
+    ast.nodes.get(n).kind
 
 fn rxa_a(ast: &RxAst, n: Int) -> Int
-    ast.a.get(n)
+    ast.nodes.get(n).a
 
 fn rxa_b(ast: &RxAst, n: Int) -> Int
-    ast.b.get(n)
+    ast.nodes.get(n).b
 
 fn rxa_c(ast: &RxAst, n: Int) -> Int
-    ast.c.get(n)
+    ast.nodes.get(n).c
 
 fn rxa_first(ast: &RxAst, n: Int) -> Int
-    ast.first.get(n)
+    ast.nodes.get(n).first
 
 fn rxa_next(ast: &RxAst, n: Int) -> Int
-    ast.next.get(n)
+    ast.nodes.get(n).next
 
 # ---------------------------------------------------------------- clases
 
@@ -482,17 +485,15 @@ fn rxp_bracket(re: &mut Regex, pat: &String) -> Int ! alloc
 # Operaciones: 1 CHAR, 2 ANY, 3 CLASS, 4 SPLIT(x preferido, y), 5 JMP, 6 MATCH,
 # 7 BOL, 8 EOL, 9 WB, 10 NWB.
 fn rxc_push(re: &mut Regex, op: Int, x: Int, y: Int) -> Int ! alloc
-    pc = re.ops.len()
-    re.ops.push(op)
-    re.xs.push(x)
-    re.ys.push(y)
+    pc = re.program.len()
+    re.program.push(RxInstruction(op, x, y))
     pc
 
 fn rxc_pc(re: &Regex) -> Int
-    re.ops.len()
+    re.program.len()
 
 fn rxc_emit(re: &mut Regex, n: Int) -> Int ! alloc
-    if re.ops.len() > 20000
+    if re.program.len() > 20000
         return rxp_fail(re, &"pattern too large")
     k = rxa_kind(&re.ast, n)
     if k == 1
@@ -522,12 +523,15 @@ fn rxc_emit(re: &mut Regex, n: Int) -> Int ! alloc
             c = nxt
     if k == 10
         sp = rxc_push(re, 4, 0, 0)
-        x = re.xs.set(sp, sp + 1)
+        ins_xs = re.program.get_mut(sp)
+        ins_xs.x = sp + 1
         x = rxc_emit(re, rxa_a(&re.ast, n))
         jp = rxc_push(re, 5, 0, 0)
-        x = re.ys.set(sp, rxc_pc(re))
+        ins_ys = re.program.get_mut(sp)
+        ins_ys.y = rxc_pc(re)
         x = rxc_emit(re, rxa_b(&re.ast, n))
-        x = re.xs.set(jp, rxc_pc(re))
+        ins_xs = re.program.get_mut(jp)
+        ins_xs.x = rxc_pc(re)
     if k == 11
         x = rxc_repeat(re, n)
     0
@@ -542,23 +546,27 @@ fn rxc_repeat(re: &mut Regex, n: Int) -> Int ! alloc
         i = i + 1
     if mx < 0
         l1 = rxc_push(re, 4, 0, 0)
-        x = re.xs.set(l1, l1 + 1)
+        ins_xs = re.program.get_mut(l1)
+        ins_xs.x = l1 + 1
         x = rxc_emit(re, body)
         x = rxc_push(re, 5, l1, 0)
-        x = re.ys.set(l1, rxc_pc(re))
+        ins_ys = re.program.get_mut(l1)
+        ins_ys.y = rxc_pc(re)
         return 0
     splits = List.new[Int]()
     j = mn
     while j < mx
         sp = rxc_push(re, 4, 0, 0)
-        x = re.xs.set(sp, sp + 1)
+        ins_xs = re.program.get_mut(sp)
+        ins_xs.x = sp + 1
         splits.push(sp)
         x = rxc_emit(re, body)
         j = j + 1
     endpc = rxc_pc(re)
     q = 0
     while q < splits.len()
-        x = re.ys.set(splits.get(q), endpc)
+        ins_ys = re.program.get_mut(splits.get(q))
+        ins_ys.y = endpc
         q = q + 1
     0
 
@@ -574,13 +582,13 @@ fn rxm_add(re: &mut Regex, list: &mut List[Int], cnt: Int, pc: Int, text: &Strin
     if re.marks.get(pc) == gen
         return cnt
     re.marks.set(pc, gen)
-    op = re.ops.get(pc)
+    op = re.program.get(pc).op
     if op == 5
-        nx = re.xs.get(pc)
+        nx = re.program.get(pc).x
         return rxm_add(re, list, cnt, nx, text, i, gen)
     if op == 4
-        c1 = re.xs.get(pc)
-        c2 = re.ys.get(pc)
+        c1 = re.program.get(pc).x
+        c2 = re.program.get(pc).y
         one = rxm_add(re, list, cnt, c1, text, i, gen)
         return rxm_add(re, list, one, c2, text, i, gen)
     if op == 7
@@ -619,8 +627,8 @@ fn rxm_boundary(text: &String, i: Int) -> Int
 
 # 1 si el estado `pc` (CHAR, ANY o CLASS) acepta el byte c.
 fn rxm_accepts(re: &Regex, pc: Int, c: Int) -> Int
-    op = re.ops.get(pc)
-    x = re.xs.get(pc)
+    op = re.program.get(pc).op
+    x = re.program.get(pc).x
     if op == 1
         cc = c
         if re.icase != 0
@@ -650,7 +658,7 @@ fn rx_match_at(re: &mut Regex, text: &String, s: Int) -> Int ! alloc
         k = 0
         while k < ccnt
             pc = clist.get(k)
-            op = re.ops.get(pc)
+            op = re.program.get(pc).op
             if op == 6
                 best = i
             elsif i < n
@@ -669,13 +677,13 @@ fn rxf_walk(re: &mut Regex, pc: Int, seen: &mut List[Int]) -> Int ! alloc
     if seen.get(pc) != 0
         return 0
     seen.set(pc, 1)
-    op = re.ops.get(pc)
+    op = re.program.get(pc).op
     if op == 5
-        nx = re.xs.get(pc)
+        nx = re.program.get(pc).x
         return rxf_walk(re, nx, seen)
     if op == 4
-        c1 = re.xs.get(pc)
-        c2 = re.ys.get(pc)
+        c1 = re.program.get(pc).x
+        c2 = re.program.get(pc).y
         rxf_walk(re, c1, seen)
         return rxf_walk(re, c2, seen)
     if op == 6
@@ -698,7 +706,7 @@ fn rxf_walk(re: &mut Regex, pc: Int, seen: &mut List[Int]) -> Int ! alloc
 
 fn regex_compile(pat: &String, icase: Int) -> Regex ! alloc
     ast = rxa_empty()
-    re = Regex(List.new[Int](), List.new[Int](), List.new[Int](), icase, List.new[Int](), 0, 0 - 1, List.new[List[Int]](), d"", 0, List.new[Int](), 0, ast, 0 - 1, 0 - 1, 0 - 1)
+    re = Regex(List.new[RxInstruction](), icase, List.new[Int](), 0, 0 - 1, List.new[List[Int]](), d"", 0, List.new[Int](), 0, ast, 0 - 1, 0 - 1, 0 - 1)
     root = rxp_alt(&mut re, pat)
     if root >= 0
         if re.ppos < pat.len()
