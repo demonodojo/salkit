@@ -10,6 +10,7 @@
 
 import "int.sal"
 import "strbuf.sal"
+import "io/../prelude.sal"
 
 # ---------------------------------------------------------------- documento
 
@@ -48,11 +49,9 @@ fn jn_add(d: &mut JsonDoc, parent: Int, child: Int) -> Int ! alloc
     else
         node_next = d.nodes.get_mut(last)
         node_next.next = child
-    node_last = d.nodes.get_mut(parent)
-    node_last.last = child
-    cnt = d.nodes.get(parent).number + 1
-    node_number = d.nodes.get_mut(parent)
-    node_number.number = cnt
+    node_parent = d.nodes.get_mut(parent)
+    node_parent.last = child
+    node_parent.number = node_parent.number + 1
     child
 
 # ---------------------------------------------------------------- acceso
@@ -126,9 +125,11 @@ fn json_is_object(d: &JsonDoc, n: Int) -> Int
 method JsonDoc.text(&self, n: Int) -> &String
     k = json_kind(self, n)
     if k == 3
-        return &self.nodes.get(n).text
+        node = self.nodes.get(n)
+        return &node.text
     if k == 4
-        return &self.nodes.get(n).text
+        node = self.nodes.get(n)
+        return &node.text
     return &self.empty
 
 fn json_str(d: &JsonDoc, n: Int) -> &String
@@ -199,7 +200,8 @@ method JsonDoc.key(&self, n: Int) -> &String
     if n < 0 || n >= self.nodes.len()
         &self.empty
     else
-        &self.nodes.get(n).key
+        node = self.nodes.get(n)
+        &node.key
 
 fn json_key(d: &JsonDoc, n: Int) -> &String
     d.key(n)

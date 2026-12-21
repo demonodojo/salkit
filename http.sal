@@ -283,7 +283,7 @@ fn hs_headers(h: &HttpStream) -> &String
     h.raw_headers()
 
 
-fn hs_new(fd: Fd, status: Int, err: String, idle: Int) -> HttpStream ! alloc
+fn hs_new(fd: Fd, status: Int, err: String, idle: Int) -> HttpStream ! io, alloc
     HttpStream(fd, status, err, "", 0, 0, "", 0, 0, idle, "")
 
 # Decodifica los chunks completos que haya en el búfer crudo y los añade al cuerpo.

@@ -11,6 +11,15 @@
 
 import "strbuf.sal"
 import "int.sal"
+import "io/../prelude.sal"
+
+struct RxRange
+    lo: Int
+    hi: Int
+
+struct RxClass
+    negated: Int
+    ranges: List[RxRange]
 
 struct RxInstruction
     op: Int
@@ -23,7 +32,7 @@ struct Regex
     firstset: List[Int]
     nullable: Int
     end: Int
-    classes: List[List[Int]]
+    classes: List[RxClass]
     err: String
     ppos: Int
     marks: List[Int]
@@ -145,17 +154,15 @@ fn rx_lower(c: Int) -> Int
             return c + 32
     c
 
-# Clase = vec [neg, lo1, hi1, lo2, hi2, ...]; devuelve su índice en la tabla.
+# Clase tipada con rangos inclusivos; devuelve su índice interno en la tabla.
 fn rxp_new_class(re: &mut Regex, neg: Int) -> Int ! alloc
-    cl = List.new[Int]()
-    cl.push(neg)
     id = re.classes.len()
-    re.classes.push(cl)
+    re.classes.push(RxClass(neg, List.new[RxRange]()))
     id
 
 fn rxp_class_range(re: &mut Regex, idx: Int, lo: Int, hi: Int) -> Int ! alloc
-    re.classes.get_mut(idx).push(lo)
-    re.classes.get_mut(idx).push(hi)
+    cl = re.classes.get_mut(idx)
+    cl.ranges.push(RxRange(lo, hi))
     0
 
 # Añade a la clase los rangos de \d, \w o \s (kind = d, w, s).
@@ -172,25 +179,26 @@ fn rxp_class_shorthand(re: &mut Regex, idx: Int, kind: Int) -> Int ! alloc
         x = rxp_class_range(re, idx, 32, 32)
     0
 
-fn rxm_class_has(cl: &List[Int], c: Int) -> Int
-    n = cl.len()
-    i = 1
-    while i + 1 < n
-        if c >= cl.get(i)
-            if c <= cl.get(i + 1)
+method RxClass.contains(&self, c: Int) -> Int
+    n = self.ranges.len()
+    i = 0
+    while i < n
+        r = self.ranges.get(i)
+        if c >= r.lo
+            if c <= r.hi
                 return 1
-        i = i + 2
+        i = i + 1
     0
 
 fn rxm_class(re: &Regex, idx: Int, c: Int) -> Int
     cl = re.classes.get(idx)
-    hit = rxm_class_has(cl, c)
+    hit = cl.contains(c)
     if hit == 0
         if re.icase != 0
             alt = rx_swap_case(c)
             if alt != c
-                hit = rxm_class_has(cl, alt)
-    if cl.get(0) != 0
+                hit = cl.contains(alt)
+    if cl.negated != 0
         if hit != 0
             return 0
         return 1
@@ -489,6 +497,14 @@ fn rxc_push(re: &mut Regex, op: Int, x: Int, y: Int) -> Int ! alloc
     re.program.push(RxInstruction(op, x, y))
     pc
 
+fn rxc_set_x(re: &mut Regex, pc: Int, value: Int) -> Unit
+    ins = re.program.get_mut(pc)
+    ins.x = value
+
+fn rxc_set_y(re: &mut Regex, pc: Int, value: Int) -> Unit
+    ins = re.program.get_mut(pc)
+    ins.y = value
+
 fn rxc_pc(re: &Regex) -> Int
     re.program.len()
 
@@ -523,15 +539,12 @@ fn rxc_emit(re: &mut Regex, n: Int) -> Int ! alloc
             c = nxt
     if k == 10
         sp = rxc_push(re, 4, 0, 0)
-        ins_xs = re.program.get_mut(sp)
-        ins_xs.x = sp + 1
+        rxc_set_x(re, sp, sp + 1)
         x = rxc_emit(re, rxa_a(&re.ast, n))
         jp = rxc_push(re, 5, 0, 0)
-        ins_ys = re.program.get_mut(sp)
-        ins_ys.y = rxc_pc(re)
+        rxc_set_y(re, sp, rxc_pc(re))
         x = rxc_emit(re, rxa_b(&re.ast, n))
-        ins_xs = re.program.get_mut(jp)
-        ins_xs.x = rxc_pc(re)
+        rxc_set_x(re, jp, rxc_pc(re))
     if k == 11
         x = rxc_repeat(re, n)
     0
@@ -546,27 +559,23 @@ fn rxc_repeat(re: &mut Regex, n: Int) -> Int ! alloc
         i = i + 1
     if mx < 0
         l1 = rxc_push(re, 4, 0, 0)
-        ins_xs = re.program.get_mut(l1)
-        ins_xs.x = l1 + 1
+        rxc_set_x(re, l1, l1 + 1)
         x = rxc_emit(re, body)
         x = rxc_push(re, 5, l1, 0)
-        ins_ys = re.program.get_mut(l1)
-        ins_ys.y = rxc_pc(re)
+        rxc_set_y(re, l1, rxc_pc(re))
         return 0
     splits = List.new[Int]()
     j = mn
     while j < mx
         sp = rxc_push(re, 4, 0, 0)
-        ins_xs = re.program.get_mut(sp)
-        ins_xs.x = sp + 1
+        rxc_set_x(re, sp, sp + 1)
         splits.push(sp)
         x = rxc_emit(re, body)
         j = j + 1
     endpc = rxc_pc(re)
     q = 0
     while q < splits.len()
-        ins_ys = re.program.get_mut(splits.get(q))
-        ins_ys.y = endpc
+        rxc_set_y(re, splits.get(q), endpc)
         q = q + 1
     0
 
@@ -706,7 +715,7 @@ fn rxf_walk(re: &mut Regex, pc: Int, seen: &mut List[Int]) -> Int ! alloc
 
 fn regex_compile(pat: &String, icase: Int) -> Regex ! alloc
     ast = rxa_empty()
-    re = Regex(List.new[RxInstruction](), icase, List.new[Int](), 0, 0 - 1, List.new[List[Int]](), d"", 0, List.new[Int](), 0, ast, 0 - 1, 0 - 1, 0 - 1)
+    re = Regex(List.new[RxInstruction](), icase, List.new[Int](), 0, 0 - 1, List.new[RxClass](), d"", 0, List.new[Int](), 0, ast, 0 - 1, 0 - 1, 0 - 1)
     root = rxp_alt(&mut re, pat)
     if root >= 0
         if re.ppos < pat.len()

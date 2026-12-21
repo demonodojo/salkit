@@ -52,7 +52,7 @@ fn main() -> Int ! alloc
 | `base64.sal` | `b64_` | `b64_encode` |
 | `frontmatter.sal` | `fm_` | cabecera `---` YAML sencilla → documento JSON |
 
-Los resultados con dueño son structs (`ProcResult`, `HttpResult`, `Frontmatter`, `JsonDoc`, `HttpStream`, `Regex`): se mueven por valor y se liberan al salir de ámbito. Los lectores los reciben prestados (`&T` / `&mut T`). JSON almacena nodos `JsonNode` en `List[JsonNode]`; las API nuevas de navegación usan `JsonNodeId` y `Option[JsonNodeId]`. Regex usa `RxAstNode`, `RxInstruction` y `Option[RegexSpan]`. Los índices de arena quedan internos o en los adaptadores históricos. Las listas de cadenas son `List[String]`, no asas `vec`. Los descriptores de fichero y socket son `Fd` de std/io (`fsx_open_write`, `fsx_write_fd`, `http_connect`, `http_send_all`, `HttpStream.fd`); un `Fd` con valor negativo indica error.
+Los resultados con dueño son structs (`ProcResult`, `HttpResult`, `Frontmatter`, `JsonDoc`, `HttpStream`, `Regex`): se mueven por valor y se liberan al salir de ámbito. Los lectores los reciben prestados (`&T` / `&mut T`). JSON almacena nodos `JsonNode` en `List[JsonNode]`; las API nuevas de navegación usan `JsonNodeId` y `Option[JsonNodeId]`. Regex usa `RxAstNode`, `RxInstruction`, `RxClass`, `RxRange` y `Option[RegexSpan]`. El parser de frontmatter usa `FmCursor` en vez de una lista de un elemento. Los índices de arena quedan internos o en los adaptadores históricos. Las listas de cadenas son `List[String]`, no asas `vec`. Los descriptores de fichero y socket son `Fd` de std/io (`fsx_open_write`, `fsx_write_fd`, `http_connect`, `http_send_all`, `HttpStream.fd`); un `Fd` con valor negativo indica error.
 
 ## API tipada (SAL 0.9.1)
 

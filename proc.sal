@@ -80,7 +80,10 @@ struct ProcPid
     value: Int
 
 method ProcPid.valid(&self) -> Bool
-    self.value >= 0
+    if self.value >= 0
+        true
+    else
+        false
 
 method ProcPid.kill(&self, signal: Int) -> Int ! io
     kill_pid(self.value, signal)
