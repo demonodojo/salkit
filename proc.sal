@@ -5,6 +5,7 @@
 # Con timeout vence -> se envía SIGKILL al proceso hijo.
 
 import "io/io.sal"
+import "io_buffer.sal"
 import "io/abi.sal"
 import "io/process.sal"
 import "io/pipe.sal"
@@ -119,7 +120,7 @@ fn proc_run_marker(path: &String, argv: &List[String], cwd: &String, timeout_ms:
     if pid.valid() == 0
         rd.close()
         return proc_result(127, 0, "failed to start " + path, 0)
-    chunk = Bytes.new(65536)
+    chunk = IoBuffer.new(65536)
     deadline = uptime_ms() + timeout_ms
     hard_cap = max_bytes * 4
     if hard_cap < 1048576
@@ -137,11 +138,11 @@ fn proc_run_marker(path: &String, argv: &List[String], cwd: &String, timeout_ms:
             slice = left
             if slice > 100
                 slice = 100
-            k = rd.read_timeout(chunk.ptr(), 65536, slice)
+            k = chunk.read_timeout(&rd, slice)
             if k > 0
                 before = acc.len()
                 if total < hard_cap
-                    acc = acc + Bytes.view_mem(chunk.ptr(), k).to_str()
+                    acc = acc + chunk.text(0, k)
                 total = total + k
                 if marker.len() > 0
                     from = before - marker.len()

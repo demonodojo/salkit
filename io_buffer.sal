@@ -1,0 +1,50 @@
+# Typed buffer for the std/io ABI; pointers never escape the methods.
+import "io/io.sal"
+
+struct IoBuffer
+    bytes: Bytes
+
+static IoBuffer.new(capacity: Int) -> IoBuffer ! alloc
+    IoBuffer(Bytes.new(capacity))
+
+static IoBuffer.from_text(text: &String) -> IoBuffer ! alloc
+    bytes = Bytes.new(text.len())
+    bytes.write_str(0, text)
+    IoBuffer(bytes)
+
+method IoBuffer.length(&self) -> Int
+    self.bytes.len()
+
+method IoBuffer.read_from(&mut self, fd: &Fd, offset: Int, count: Int) -> Int ! io
+    if offset < 0 || count < 0 || offset > self.bytes.len() || count > self.bytes.len() - offset
+        return 0 - 1
+    fd.read(self.bytes.ptr() + offset, count)
+
+method IoBuffer.read_timeout(&mut self, fd: &Fd, timeout_ms: Int) -> Int ! io
+    fd.read_timeout(self.bytes.ptr(), self.bytes.len(), timeout_ms)
+
+# A copy is returned, never a view whose owner might be dropped.
+method IoBuffer.copy_range(&self, offset: Int, count: Int) -> Bytes ! alloc
+    if offset < 0 || count < 0 || offset > self.bytes.len() || count > self.bytes.len() - offset
+        return Bytes.new(0)
+    result = Bytes.new(count)
+    if count > 0
+        result.copy(0, &self.bytes, offset, count)
+    result
+
+method IoBuffer.text(&self, offset: Int, count: Int) -> String ! alloc
+    if offset == 0 && count == self.bytes.len()
+        return self.bytes.to_str()
+    result = self.copy_range(offset, count)
+    result.to_str()
+
+# Keep partial writes at the typed I/O boundary.
+method IoBuffer.write_all(&self, fd: &Fd) -> Int ! io
+    pos = 0
+    n = self.bytes.len()
+    while pos < n
+        written = fd.write(self.bytes.ptr() + pos, n - pos)
+        if written <= 0
+            return 1
+        pos = pos + written
+    0

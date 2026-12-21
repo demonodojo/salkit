@@ -8,6 +8,7 @@
 # El flujo `hs_*` es un struct `HttpStream` que posee sus búferes y los libera al salir de ámbito.
 
 import "io/io.sal"
+import "io_buffer.sal"
 import "io/net.sal"
 import "io/time.sal"
 import "io/../prelude.sal"
@@ -121,16 +122,8 @@ fn http_dechunk(raw: &String) -> String ! alloc
 
 # Escribe todo `data` en el socket; 0 si ok.
 fn http_send_all(fd: &Fd, data: &String) -> Int ! io, alloc
-    n = data.len()
-    buf = Bytes.new(n)
-    buf.write_str(0, data)
-    pos = 0
-    while pos < n
-        k = fd.write(buf.ptr() + pos, n - pos)
-        if k <= 0
-            return 1
-        pos = pos + k
-    0
+    buf = IoBuffer.from_text(data)
+    buf.write_all(fd)
 
 # Socket conectado; `Fd` con valor negativo si falló.
 fn http_connect(host: &String, port: Int, timeout_ms: Int) -> Fd ! io, alloc
@@ -158,7 +151,7 @@ fn http_request(method: &String, host: &String, port: Int, path: &String, extra_
         fd.close()
         return http_result(0, "", "send failed", "")
     deadline = uptime_ms() + timeout_ms
-    chunk = Bytes.new(65536)
+    chunk = IoBuffer.new(65536)
     acc = ""
     hend = 0 - 1
     clen = 0 - 1
@@ -174,9 +167,9 @@ fn http_request(method: &String, host: &String, port: Int, path: &String, extra_
             slice = left
             if slice > 200
                 slice = 200
-            k = fd.read_timeout(chunk.ptr(), 65536, slice)
+            k = chunk.read_timeout(&fd, slice)
             if k > 0
-                acc = acc + Bytes.view_mem(chunk.ptr(), k).to_str()
+                acc = acc + chunk.text(0, k)
                 if hend < 0
                     hend = sk_index_of(&acc, &"\r\n\r\n")
                     if hend >= 0
@@ -312,12 +305,12 @@ fn hs_decode(h: &mut HttpStream) -> Int ! alloc
 fn hs_pump(h: &mut HttpStream) -> Int ! io, alloc
     if h.done != 0
         return 0
-    chunk = Bytes.new(65536)
+    chunk = IoBuffer.new(65536)
     waited = 0
     while waited < h.idle
-        k = h.fd.read_timeout(chunk.ptr(), 65536, 200)
+        k = chunk.read_timeout(&h.fd, 200)
         if k > 0
-            piece = Bytes.view_mem(chunk.ptr(), k).to_str()
+            piece = chunk.text(0, k)
             if h.chunked != 0
                 h.raw = h.raw + piece
                 y = hs_decode(h)
@@ -350,16 +343,16 @@ fn hs_open(host: &String, port: Int, path: &String, token: &String, body: &Strin
     h = hs_new(fd, 0, "", timeout_ms)
     acc = ""
     hend = 0 - 1
-    chunk = Bytes.new(65536)
+    chunk = IoBuffer.new(65536)
     waited = 0
     while hend < 0
         if waited >= timeout_ms
             h.err = "timeout waiting for response headers"
             hend = 0 - 2
         else
-            k = h.fd.read_timeout(chunk.ptr(), 65536, 200)
+            k = chunk.read_timeout(&h.fd, 200)
             if k > 0
-                acc = acc + Bytes.view_mem(chunk.ptr(), k).to_str()
+                acc = acc + chunk.text(0, k)
                 hend = sk_index_of(&acc, &"\r\n\r\n")
             elsif k == 0
                 h.err = "connection closed before response headers"

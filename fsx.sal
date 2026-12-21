@@ -4,6 +4,7 @@
 # Las rutas y los datos se prestan (`&String`); las listas devueltas poseen sus cadenas.
 
 import "io/io.sal"
+import "io_buffer.sal"
 import "io/abi.sal"
 import "io/fs.sal"
 import "io/owned_fd.sal"
@@ -125,18 +126,8 @@ fn fsx_read_text(path: &String) -> String ! io, alloc
 
 # Escribe todo `data` en `fd` (varios write si hace falta). 0 si ok, 1 si error.
 fn fsx_write_fd(fd: &Fd, data: &String) -> Int ! io, alloc
-    n = data.len()
-    if n <= 0
-        return 0
-    buf = Bytes.new(n)
-    buf.write_str(0, data)
-    pos = 0
-    while pos < n
-        k = fd.write(buf.ptr() + pos, n - pos)
-        if k <= 0
-            return 1
-        pos = pos + k
-    0
+    buf = IoBuffer.from_text(data)
+    buf.write_all(fd)
 
 # Abre `path` para escribir creando los directorios padre; `Fd` negativo si falla.
 fn fsx_open_write(path: &String, flags: Int) -> Fd ! io, alloc

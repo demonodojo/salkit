@@ -46,6 +46,7 @@ fn main() -> Int ! alloc
 | `json.sal` | `json_`, `jb_` | `JsonDoc` con dueño, `json_get/at/path/len/str/int`, `json_dump`, `json_quote`, constructores `jb_obj/jb_arr/jb_kv` |
 | `regex.sal` | `regex_` | NFA tipo Pike (tiempo lineal): `. [] \d \w \s \b ^ $ \| () * + ? {n,m}` |
 | `glob.sal` | `glob_` | `*`, `**`, `?`, `[a-z]`, `{a,b}` |
+| `io_buffer.sal` | `IoBuffer` | lectura/escritura tipada y copias de rangos con dueño; encapsula punteros de I/O |
 | `fsx.sal` | `fsx_` | leer/escribir/añadir, `list_dir`, `walk` con ignorados |
 | `proc.sal` | `proc_` | ejecutar con stdout+stderr mezclados, timeout con SIGKILL, recorte cabeza+cola |
 | `http.sal` | `http_` | HTTP/1.1 plano: `Authorization`, chunked, `Content-Length`, plazo total; flujo `HttpStream` |

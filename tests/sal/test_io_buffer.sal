@@ -1,0 +1,21 @@
+import "../../io_buffer.sal"
+import "support/assert.sal"
+
+fn saved_bytes() -> Bytes ! alloc
+    b = IoBuffer.from_text(&"abcde")
+    b.copy_range(1, 3)
+
+fn main() -> Int ! io, alloc
+    f = 0
+    owned = saved_bytes()
+    other = Bytes.new(3)
+    other.fill(0, 3, 120)
+    f = f + ck_str(&owned.to_str(), &"bcd", 1)
+    b = IoBuffer.from_text(&"abcde")
+    f = f + ck_int(b.length(), 5, 2)
+    f = f + ck_str(&b.text(0, 5), &"abcde", 3)
+    f = f + ck_str(&b.text(2, 2), &"cd", 4)
+    f = f + ck_int(b.copy_range(4, 2).len(), 0, 5)
+    f = f + ck_int(b.copy_range(0 - 1, 1).len(), 0, 6)
+    f = f + ck_int(b.copy_range(0, 0).len(), 0, 7)
+    f
