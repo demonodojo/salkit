@@ -45,6 +45,10 @@ fn fsx_size(path: &String) -> Int ! io, alloc
 # Lee hasta `max` bytes. Fichero ausente, directorio o error -> Bytes vacío.
 fn fsx_read_bytes_max(path: &String, max: Int) -> Bytes ! io, alloc
     p = Path.new(path.clone())
+    if max <= 0
+        return Bytes.new(0)
+    if p.is_dir() != 0
+        return Bytes.new(0)
     size = p.size()
     if size <= 0
         return Bytes.new(0)
@@ -66,7 +70,12 @@ fn fsx_read_bytes_max(path: &String, max: Int) -> Bytes ! io, alloc
             else
                 pos = pos + k
     fd.close()
-    bytes_view(buf, 0, pos)
+    if pos == size
+        return buf
+    # A view would outlive the local buffer and point to freed memory.
+    result = Bytes.new(pos)
+    result.copy(0, &buf, 0, pos)
+    result
 
 fn fsx_read_bytes(path: &String) -> Bytes ! io, alloc
     fsx_read_bytes_max(path, 268435456)
@@ -141,7 +150,7 @@ fn fsx_list_dir(dir: &String) -> List[String] ! io, alloc
         else
             nl = buf.get_u8(DIRENT_OFF_NAME_LEN)
             if nl > 0
-                name = bytes_view(buf, DIRENT_OFF_NAME, nl).to_str()
+                name = Bytes.view_mem(buf.ptr() + DIRENT_OFF_NAME, nl).to_str()
                 dot = 0
                 if name.eq(&".") != 0
                     dot = 1

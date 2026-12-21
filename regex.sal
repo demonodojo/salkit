@@ -30,18 +30,30 @@ struct Regex
     bmax: Int
     bpos: Int
 
-fn regex_ok(re: &Regex) -> Int
-    if re.err.len() == 0
+method Regex.is_ok(&self) -> Int
+    if self.err.len() == 0
         1
     else
         0
 
+fn regex_ok(re: &Regex) -> Int
+    re.is_ok()
+
+
+method Regex.error_message(&self) -> &String
+    &self.err
+
 fn regex_error(re: &Regex) -> &String
-    &re.err
+    re.error_message()
+
 
 # Fin de la última coincidencia encontrada con regex_find.
+method Regex.match_end(&self) -> Int
+    self.end
+
 fn regex_end(re: &Regex) -> Int
-    re.end
+    re.match_end()
+
 
 # ---------------------------------------------------------------- AST
 
@@ -728,30 +740,38 @@ fn regex_compile(pat: &String, icase: Int) -> Regex ! alloc
 
 # Posición del inicio de la coincidencia más a la izquierda desde `from`, o -1.
 # El final queda en regex_end(re).
-fn regex_find(re: &mut Regex, text: &String, from: Int) -> Int ! alloc
+method Regex.find(&mut self, text: &String, from: Int) -> Int ! alloc
     n = text.len()
     s = from
     if s < 0
         s = 0
     while s <= n
         try_it = 1
-        if re.nullable == 0
+        if self.nullable == 0
             try_it = 0
             if s < n
-                try_it = re.firstset.get(text.char(s))
+                try_it = self.firstset.get(text.char(s))
         if try_it != 0
-            e = rx_match_at(re, text, s)
+            e = rx_match_at(self, text, s)
             if e >= 0
-                re.end = e
+                self.end = e
                 return s
         s = s + 1
     0 - 1
 
-fn regex_test(re: &mut Regex, text: &String) -> Int ! alloc
-    if regex_find(re, text, 0) >= 0
+fn regex_find(re: &mut Regex, text: &String, from: Int) -> Int ! alloc
+    re.find(text, from)
+
+
+method Regex.test(&mut self, text: &String) -> Int ! alloc
+    if regex_find(self, text, 0) >= 0
         1
     else
         0
+
+fn regex_test(re: &mut Regex, text: &String) -> Int ! alloc
+    re.test(text)
+
 
 # 1 si el patrón no contiene metacaracteres (se puede buscar como texto plano).
 fn regex_is_literal(pat: &String) -> Int
@@ -815,3 +835,17 @@ fn regex_prefilter(re: &Regex, text: &String, lo: Int, hi: Int) -> Int
             return 1
         i = i + 1
     0
+
+static Regex.compile(pat: &String, icase: Int) -> Regex ! alloc
+    regex_compile(pat, icase)
+
+struct RegexSpan
+    start: Int
+    end: Int
+
+method Regex.find_span(&mut self, text: &String, from: Int) -> Option[RegexSpan] ! alloc
+    start = self.find(text, from)
+    if start < 0
+        None
+    else
+        Some(RegexSpan(start, self.match_end()))

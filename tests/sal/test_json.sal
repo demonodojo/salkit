@@ -77,4 +77,7 @@ fn main() -> Int ! io, alloc
         i = i + 1
     d4 = json_parse(&deep)
     f = f + ck_int(json_ok(&d4), 1, 38)
+    typed = JsonDoc.parse(&"{\"x\":7}")
+    f = f + ck_int(typed.is_ok(), 1, 39)
+    f = f + ck_int(typed.get_int(typed.root_index(), &"x"), 7, 40)
     f

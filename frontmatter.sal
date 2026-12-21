@@ -17,23 +17,43 @@ struct Frontmatter
     body: String
     has_header: Int
 
+method Frontmatter.root(&self) -> Int
+    json_root(&self.doc)
+
 fn fm_root(fm: &Frontmatter) -> Int
-    json_root(&fm.doc)
+    fm.root()
+
+
+method Frontmatter.body_text(&self) -> &String
+    &self.body
 
 fn fm_body(fm: &Frontmatter) -> &String
-    &fm.body
+    fm.body_text()
+
+
+method Frontmatter.has_metadata(&self) -> Int
+    self.has_header
 
 fn fm_has_header(fm: &Frontmatter) -> Int
-    fm.has_header
+    fm.has_metadata()
+
 
 # Valor de una clave de primer nivel como texto ("" si falta).
-fn fm_get(fm: &Frontmatter, key: &String) -> String ! alloc
-    d = &fm.doc
+method Frontmatter.get(&self, key: &String) -> String ! alloc
+    d = &self.doc
     json_get_str(d, json_root(d), key)
 
-fn fm_has(fm: &Frontmatter, key: &String) -> Int
-    d = &fm.doc
+fn fm_get(fm: &Frontmatter, key: &String) -> String ! alloc
+    fm.get(key)
+
+
+method Frontmatter.has(&self, key: &String) -> Int
+    d = &self.doc
     json_has(d, json_root(d), key)
+
+fn fm_has(fm: &Frontmatter, key: &String) -> Int
+    fm.has(key)
+
 
 fn fm_indent(line: &String) -> Int
     n = line.len()
@@ -362,3 +382,6 @@ fn fm_parse(text: &String) -> Frontmatter ! alloc
     nl = String.from_char(10)
     body = sk_join(&body_lines, &nl)
     fm_result(&js, &body, 1)
+
+static Frontmatter.parse(text: &String) -> Frontmatter ! alloc
+    fm_parse(text)

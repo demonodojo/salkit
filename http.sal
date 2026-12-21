@@ -13,34 +13,58 @@ import "io/time.sal"
 import "strbuf.sal"
 import "int.sal"
 
+protocol HttpResponse
+    method status_code(&self) -> Int
+    method error_message(&self) -> &String
+
 struct HttpResult
     status: Int
     body: String
     err: String
     headers: String
 
+method HttpResult.status_code(&self) -> Int
+    self.status
+
 fn http_status(r: &HttpResult) -> Int
-    r.status
+    r.status_code()
+
 
 # Préstamo del cuerpo: el struct sigue siendo su dueño.
+method HttpResult.body_text(&self) -> &String
+    &self.body
+
 fn http_body(r: &HttpResult) -> &String
-    &r.body
+    r.body_text()
+
 
 # Préstamo del error ("" si no lo hubo).
+method HttpResult.error_message(&self) -> &String
+    &self.err
+
 fn http_error(r: &HttpResult) -> &String
-    &r.err
+    r.error_message()
+
 
 # Cabeceras crudas de la respuesta (sin la línea de estado).
+method HttpResult.raw_headers(&self) -> &String
+    &self.headers
+
 fn http_headers_raw(r: &HttpResult) -> &String
-    &r.headers
+    r.raw_headers()
+
 
 # 1 si la respuesta es 2xx.
-fn http_is_ok(r: &HttpResult) -> Int
-    s = r.status
+method HttpResult.is_ok(&self) -> Int
+    s = self.status
     if s >= 200
         if s < 300
             return 1
     0
+
+fn http_is_ok(r: &HttpResult) -> Int
+    r.is_ok()
+
 
 fn http_result(status: Int, body: String, err: String, headers: String) -> HttpResult
     HttpResult(status, body, err, headers)
@@ -61,8 +85,12 @@ fn http_header_in(headers: &String, name: &String) -> String ! alloc
         i = i + 1
     ""
 
+method HttpResult.header(&self, name: &String) -> String ! alloc
+    http_header_in(http_headers_raw(self), name)
+
 fn http_header(r: &HttpResult, name: &String) -> String ! alloc
-    http_header_in(http_headers_raw(r), name)
+    r.header(name)
+
 
 # Decodifica un cuerpo con Transfer-Encoding: chunked.
 fn http_dechunk(raw: &String) -> String ! alloc
@@ -147,7 +175,7 @@ fn http_request(method: &String, host: &String, port: Int, path: &String, extra_
                 slice = 200
             k = fd.read_timeout(chunk.ptr(), 65536, slice)
             if k > 0
-                acc = acc + bytes_view(chunk, 0, k).to_str()
+                acc = acc + Bytes.view_mem(chunk.ptr(), k).to_str()
                 if hend < 0
                     hend = sk_index_of(&acc, &"\r\n\r\n")
                     if hend >= 0
@@ -217,7 +245,9 @@ fn http_post_json(host: &String, port: Int, path: &String, token: &String, body:
 # `timeout_ms` es de inactividad: se renueva con cada dato recibido.
 # El struct posee sus búferes: al salir de ámbito se liberan cuerpo, crudo y cabeceras.
 
-struct HttpStream
+impl HttpResult HttpResponse
+
+struct HttpStream impl Drop
     fd: Fd
     status: Int
     err: String
@@ -230,14 +260,28 @@ struct HttpStream
     idle: Int
     headers: String
 
+impl HttpStream HttpResponse
+
+method HttpStream.status_code(&self) -> Int
+    self.status
+
 fn hs_status(h: &HttpStream) -> Int
-    h.status
+    h.status_code()
+
+
+method HttpStream.error_message(&self) -> &String
+    &self.err
 
 fn hs_error(h: &HttpStream) -> &String
-    &h.err
+    h.error_message()
+
+
+method HttpStream.raw_headers(&self) -> &String
+    &self.headers
 
 fn hs_headers(h: &HttpStream) -> &String
-    &h.headers
+    h.raw_headers()
+
 
 fn hs_new(fd: Fd, status: Int, err: String, idle: Int) -> HttpStream ! alloc
     HttpStream(fd, status, err, "", 0, 0, "", 0, 0, idle, "")
@@ -276,7 +320,7 @@ fn hs_pump(h: &mut HttpStream) -> Int ! io, alloc
     while waited < h.idle
         k = h.fd.read_timeout(chunk.ptr(), 65536, 200)
         if k > 0
-            piece = bytes_view(chunk, 0, k).to_str()
+            piece = Bytes.view_mem(chunk.ptr(), k).to_str()
             if h.chunked != 0
                 h.raw = h.raw + piece
                 y = hs_decode(h)
@@ -318,7 +362,7 @@ fn hs_open(host: &String, port: Int, path: &String, token: &String, body: &Strin
         else
             k = h.fd.read_timeout(chunk.ptr(), 65536, 200)
             if k > 0
-                acc = acc + bytes_view(chunk, 0, k).to_str()
+                acc = acc + Bytes.view_mem(chunk.ptr(), k).to_str()
                 hend = sk_index_of(&acc, &"\r\n\r\n")
             elsif k == 0
                 h.err = "connection closed before response headers"
@@ -354,38 +398,56 @@ fn hs_open(host: &String, port: Int, path: &String, token: &String, body: &Strin
     h
 
 # Siguiente línea del cuerpo sin el salto; char 4 si se acabaron los datos.
-fn hs_next_line(h: &mut HttpStream) -> String ! io, alloc
+method HttpStream.next_line(&mut self) -> String ! io, alloc
     result = ""
     done = 0
     while done == 0
-        e = sk_index_from(&h.body, &"\n", h.pos)
+        e = sk_index_from(&self.body, &"\n", self.pos)
         if e >= 0
-            ln = h.body.slice(h.pos, e)
+            ln = self.body.slice(self.pos, e)
             if ln.len() > 0
                 if ln.char(ln.len() - 1) == 13
                     ln = ln.slice(0, ln.len() - 1)
-            h.pos = e + 1
+            self.pos = e + 1
             result = ln
             done = 1
         else
-            more = hs_pump(h)
+            more = hs_pump(self)
             if more == 0
-                if h.pos < h.body.len()
-                    result = h.body.slice(h.pos, h.body.len())
-                    h.pos = h.body.len()
+                if self.pos < self.body.len()
+                    result = self.body.slice(self.pos, self.body.len())
+                    self.pos = self.body.len()
                 else
                     result = String.from_char(4)
                 done = 1
     result
 
+fn hs_next_line(h: &mut HttpStream) -> String ! io, alloc
+    h.next_line()
+
+
 # Todo lo que queda del cuerpo (para leer un error completo).
-fn hs_read_rest(h: &mut HttpStream) -> String ! io, alloc
+method HttpStream.read_rest(&mut self) -> String ! io, alloc
     more = 1
     while more != 0
-        more = hs_pump(h)
-    h.body.slice(h.pos, h.body.len())
+        more = hs_pump(self)
+    self.body.slice(self.pos, self.body.len())
+
+fn hs_read_rest(h: &mut HttpStream) -> String ! io, alloc
+    h.read_rest()
+
+
+method HttpStream.close(&mut self) -> Int ! io
+    if self.fd.v >= 0
+        fd = self.fd
+        self.fd = Fd.new(0 - 1)
+        return fd.close()
+    0
+
+method HttpStream.drop(&mut self) -> Unit ! io
+    self.close()
+    ()
 
 fn hs_close(h: &mut HttpStream) -> Int ! io
-    if h.fd.v >= 0
-        return h.fd.close()
-    0
+    h.close()
+
